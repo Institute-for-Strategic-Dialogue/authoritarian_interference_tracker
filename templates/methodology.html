@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
   <!-- Google Analytics (loaded only after user consent — see /static/js/consent.js) -->
-  <script defer src="/static/js/consent.js?v=20260722-1"></script>
+  <script defer src="/static/js/consent.js?v=20261217-1"></script>
 
   <title>Methodology &middot; Authoritarian Interference Tracker</title>
   <meta name="description" content="How the Authoritarian Interference Tracker collects, classifies, and reviews incidents.">
@@ -24,7 +24,7 @@
   <meta name="twitter:description" content="How the Authoritarian Interference Tracker collects, classifies, and reviews incidents.">
   <meta name="twitter:image" content="{{ request.url_root.rstrip('/') }}/static/img/isd-logo.png">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/css/styles.css?v=20260722-1"/>
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261217-1"/>
   <style>
     .methodology-body {
       max-width: 780px; margin: 2rem auto; padding: 0 1.5rem;
@@ -246,6 +246,26 @@
       abroad; Russia's financing of protests, political parties, or non-governmental
       organizations; or government officials working as foreign agents.
     </p>
+
+    <h2>Target Types</h2>
+    <p>
+      Alongside the target country, each incident records who or what the operation was
+      aimed at, in broad categories. An incident can have more than one target type: a
+      sabotage campaign against a rail network that carries military aid, for example, is
+      both critical infrastructure and military. Target types are assigned when an incident
+      is generated and are checked by ISD analysts, who can change them.
+    </p>
+    <ul>
+      <li><strong>Elections and electoral bodies</strong> &mdash; election processes, electoral commissions, voting systems and the electorate around a vote.</li>
+      <li><strong>Government institutions and officials</strong> &mdash; ministries, parliaments, agencies, embassies, local authorities and serving officials.</li>
+      <li><strong>Military and defense industry</strong> &mdash; armed forces, bases, arms manufacturers and their supply chains, and military aid.</li>
+      <li><strong>Critical infrastructure</strong> &mdash; energy, water, transport, telecommunications and undersea cables, healthcare and financial systems, whether the attack is cyber or physical.</li>
+      <li><strong>Media and journalists</strong> &mdash; news outlets, journalists and broadcasters.</li>
+      <li><strong>Politicians, activists and other critics</strong> &mdash; individual politicians and candidates, parties, activists, NGOs, academics and critics within the targeted country.</li>
+      <li><strong>Ethnic, religious and other communities</strong> &mdash; minority and other communities targeted as a group.</li>
+      <li><strong>Diaspora and dissidents</strong> &mdash; a state's own diaspora, exiles and dissidents abroad, and their relatives. Every incident of transnational repression carries this target type.</li>
+      <li><strong>Businesses and private-sector organizations</strong> &mdash; companies, industry bodies, technology firms and other businesses.</li>
+    </ul>
 
     <h2>Named parties, victims, and unwitting participants</h2>
     <p>
