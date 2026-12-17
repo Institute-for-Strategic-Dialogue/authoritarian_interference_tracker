@@ -20,6 +20,7 @@ const state = {
     actors: new Set(),
     countries: new Set(),
     tools: new Set(),
+    targets: new Set(),
     entities: new Set(),
     ttp: "",
     region: "",
@@ -110,6 +111,7 @@ async function init() {
   if (urlParams.get("actors")) { urlParams.get("actors").split(",").forEach(a => state.filters.actors.add(a)); }
   if (urlParams.get("countries")) { urlParams.get("countries").split(",").forEach(c => state.filters.countries.add(c)); }
   if (urlParams.get("tools")) { urlParams.get("tools").split(",").forEach(t => state.filters.tools.add(t)); }
+  if (urlParams.get("targets")) { urlParams.get("targets").split(",").forEach(t => state.filters.targets.add(t)); }
   if (urlParams.get("entities")) { urlParams.get("entities").split(",").forEach(e => state.filters.entities.add(e)); }
   if (urlParams.get("ttp")) { state.filters.ttp = urlParams.get("ttp"); }
   if (urlParams.get("region")) { state.filters.region = urlParams.get("region"); }
@@ -176,6 +178,26 @@ function buildFilterUI() {
     toolPills.appendChild(pill);
   });
 
+  // Target type pills (fixed order from /api/meta)
+  const targetPills = $("#target-pills");
+  if (targetPills) {
+    (meta.targets || []).forEach(([name, count]) => {
+      const pill = document.createElement("span");
+      pill.className = "pill";
+      pill.dataset.target = name;
+      pill.textContent = name;
+      pill.title = `${count} incident${count === 1 ? "" : "s"}`;
+      _pillStyle(pill, TARGET_COLOR, false);
+      pill.addEventListener("click", () => {
+        toggleSet(state.filters.targets, name);
+        updatePillStates();
+        state.page = 1;
+        refresh();
+      });
+      targetPills.appendChild(pill);
+    });
+  }
+
   // Actor pills
   const actorPills = $("#actor-pills");
   const actorNames = meta.actors.map(a => a[0]);
@@ -221,6 +243,11 @@ function updatePillStates() {
     p.classList.toggle("active", active);
     _pillStyle(p, t ? t.color : "#999", active);
   });
+  $$(".pill[data-target]").forEach(p => {
+    const active = state.filters.targets.has(p.dataset.target);
+    p.classList.toggle("active", active);
+    _pillStyle(p, TARGET_COLOR, active);
+  });
   $$(".pill[data-actor]").forEach(p => {
     const active = state.filters.actors.has(p.dataset.actor);
     p.classList.toggle("active", active);
@@ -239,6 +266,7 @@ function redrawCharts() {
   try { renderMultilateralBar(d.multilateral_breakdown || {}); } catch(e) {}
   try { renderStacked(d.stacked || []); } catch(e) {}
   try { renderTtpTreemap(d.ttp_by_type || {}); } catch(e) {}
+  try { renderTargetBars(d.target_actor || []); } catch(e) {}
   try { renderEntityFiltered(); } catch(e) {}
 }
 
@@ -359,6 +387,7 @@ function currentParams() {
   if (state.filters.actors.size) p.set("actors", Array.from(state.filters.actors).join(","));
   if (state.filters.countries.size) p.set("countries", Array.from(state.filters.countries).join(","));
   if (state.filters.tools.size) p.set("tools", Array.from(state.filters.tools).join(","));
+  if (state.filters.targets.size) p.set("targets", Array.from(state.filters.targets).join(","));
   if (state.filters.entities.size) p.set("entities", Array.from(state.filters.entities).join(","));
   if (state.filters.ttp) p.set("ttp", state.filters.ttp);
   if (state.filters.region) p.set("region", state.filters.region);
@@ -409,6 +438,7 @@ async function refresh() {
   try { renderMultilateralBar(data.multilateral_breakdown || {}); } catch(e) { console.error("MultilateralBar:", e); }
   try { renderStacked(data.stacked || []); } catch(e) { console.error("Stacked:", e); }
   try { renderTtpTreemap(data.ttp_by_type || {}); } catch(e) { console.error("TtpTreemap:", e); }
+  try { renderTargetBars(data.target_actor || []); } catch(e) { console.error("TargetBars:", e); }
   try { renderList(data.incidents || []); } catch(e) { console.error("List:", e); }
   if (entityClickRefresh) {
     entityClickRefresh = false;
@@ -442,6 +472,7 @@ function renderApplied() {
 
   if (state.filters.q) chip("Search", state.filters.q, () => { state.filters.q = ""; $("#search").value = ""; });
   state.filters.tools.forEach(v => chip("Type", v, () => state.filters.tools.delete(v)));
+  state.filters.targets.forEach(v => chip("Target", v, () => state.filters.targets.delete(v)));
   state.filters.actors.forEach(v => chip("Actor", v, () => state.filters.actors.delete(v)));
   state.filters.countries.forEach(v => chip("Country", v, () => { state.filters.countries.delete(v); $("#country-select").value = ""; }));
   state.filters.entities.forEach(v => chip("Entity", v, () => { state.filters.entities.delete(v); selectedEntities.delete(v); }));
@@ -459,6 +490,7 @@ function clearAll() {
   state.filters.actors.clear();
   state.filters.countries.clear();
   state.filters.tools.clear();
+  state.filters.targets.clear();
   state.filters.entities.clear();
   selectedEntities.clear();
   state.filters.ttp = "";
@@ -1358,6 +1390,79 @@ function renderStacked(rows) {
 }
 
 // ========================================================================
+// TARGET TYPES (horizontal bars, stacked by actor; click to filter)
+// ========================================================================
+const TARGET_COLOR = "#2B7A6B";
+
+function renderTargetBars(rows) {
+  const el = d3.select("#target-bars");
+  if (el.empty()) return;
+  el.selectAll("*").remove();
+  if (!rows.length) {
+    el.append("div").style("padding", "1rem").style("color", "#999").style("text-align", "center")
+      .style("font-size", "13px").text("No target types for this selection yet.");
+    return;
+  }
+  const order = (meta.targets || []).map(t => t[0]);
+  const totals = d3.rollup(rows, v => d3.sum(v, d => d.count), d => d.target);
+  const targets = Array.from(totals.keys()).sort((a, b) => totals.get(b) - totals.get(a) || order.indexOf(a) - order.indexOf(b));
+  const actors = Array.from(new Set(rows.map(d => d.actor))).sort();
+  const cell = new Map(rows.map(d => [d.target + "\u0000" + d.actor, d.count]));
+
+  const container = el.node().parentNode;
+  const width = Math.max(320, container.clientWidth - 32);
+  const narrow = width < 560;
+  const labelW = narrow ? 150 : 270;
+  const rowH = 26;
+  const height = targets.length * rowH + 40;
+  const svg = el.append("svg").attr("width", width).attr("height", height)
+    .attr("role", "img").attr("aria-label", "Incidents by target type, split by threat actor");
+  const x = d3.scaleLinear().domain([0, d3.max(targets, t => totals.get(t)) || 1]).range([labelW, width - 40]);
+  const y = d3.scaleBand().domain(targets).range([4, height - 30]).paddingInner(0.25);
+
+  targets.forEach(target => {
+    const active = state.filters.targets.has(target);
+    const g = svg.append("g").style("cursor", "pointer")
+      .on("click", () => { toggleSet(state.filters.targets, target); state.page = 1; refresh(); });
+    g.append("text").attr("x", labelW - 10).attr("y", y(target) + y.bandwidth() / 2 + 4)
+      .attr("text-anchor", "end").style("font-size", narrow ? "10.5px" : "11.5px")
+      .style("font-weight", active ? "700" : "600").style("fill", active ? TARGET_COLOR : "#5C6771")
+      .style("font-family", "'Inter', sans-serif")
+      .text(narrow && target.length > 24 ? target.slice(0, 23) + "\u2026" : target)
+      .append("title").text(target);
+    let x0 = labelW;
+    actors.forEach(actor => {
+      const v = cell.get(target + "\u0000" + actor) || 0;
+      if (!v) return;
+      const w = Math.max(0, x(v) - x(0));
+      svg.append("rect").attr("class", "sb-seg")
+        .attr("x", x0).attr("y", y(target)).attr("width", w).attr("height", y.bandwidth())
+        .attr("fill", actorColor(actor)).attr("rx", 1).style("cursor", "pointer")
+        .on("click", () => {
+          toggleSet(state.filters.targets, target);
+          toggleSet(state.filters.actors, actor);
+          state.page = 1; refresh();
+        })
+        .append("title").text(`${target} \u2022 ${actor}: ${v}`);
+      x0 += w;
+    });
+    svg.append("text").attr("x", x0 + 6).attr("y", y(target) + y.bandwidth() / 2 + 4)
+      .style("font-size", "11px").style("fill", "#5C6771").style("font-family", "'Inter', sans-serif")
+      .text(totals.get(target));
+  });
+
+  const legend = svg.append("g").attr("transform", `translate(${labelW}, ${height - 14})`);
+  let lx = 0;
+  actors.forEach(a => {
+    const g = legend.append("g").attr("transform", `translate(${lx}, 0)`);
+    g.append("rect").attr("width", 10).attr("height", 10).attr("rx", 2).attr("fill", actorColor(a));
+    const txt = g.append("text").attr("x", 14).attr("y", 9).text(a)
+      .style("font-size", "11px").style("fill", "#5C6771").style("font-family", "'Inter', sans-serif");
+    lx += 14 + txt.node().getComputedTextLength() + 14;
+  });
+}
+
+// ========================================================================
 // TTP TREEMAP (nested: incident type > TTP, sized by count)
 // ========================================================================
 function renderTtpTreemap(ttpByType) {
@@ -1506,6 +1611,10 @@ function renderList(incidents) {
       ? ' <span class="tag-sep">/</span> ' + (inc.ttps || []).map(t => `<span class="tag tag-ttp" data-v="${t}">${t}</span>`).join("")
       : "";
 
+    const targetTags = (inc.targets || []).map(t =>
+      `<span class="tag tag-target" data-v="${t}">${t}</span>`
+    ).join("");
+
     const adminEditLink = window.isAdmin
       ? `<a href="https://admin.ait.isd.ngo/incidents/${inc.id}" class="admin-edit-link" title="Edit in Admin" target="_blank" rel="noopener" onclick="event.stopPropagation()">&#9998;</a>` : "";
 
@@ -1527,7 +1636,7 @@ function renderList(incidents) {
       ${summarySnippet ? `<div class="summary-text">${summarySnippet}${(inc.summary||"").length > 200 ? "..." : ""}</div>` : ""}
       <div class="tags-row">
         <div class="tags tags-left">
-          ${actorPills}${actorPills && countryPills ? sep : ""}${countryPills}
+          ${actorPills}${actorPills && countryPills ? sep : ""}${countryPills}${targetTags ? sep + targetTags : ""}
         </div>
         <div class="tags tags-right">
           ${toolPills}${ttpSuffix}
@@ -1553,6 +1662,11 @@ function renderList(incidents) {
     toggleSet(state.filters.tools, e.currentTarget.dataset.v);
     state.page = 1; refresh();
   }));
+  $$(".tag-target").forEach(t => t.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleSet(state.filters.targets, e.currentTarget.dataset.v);
+    state.page = 1; refresh();
+  }));
   $$(".tag-ttp").forEach(t => t.addEventListener("click", (e) => {
     e.stopPropagation();
     const v = e.currentTarget.dataset.v;
@@ -1565,6 +1679,7 @@ function renderList(incidents) {
   $$(".tag-country").forEach(t => { if (state.filters.countries.has(t.dataset.v)) t.classList.add("selected"); });
   $$(".tag-tool").forEach(t => { if (state.filters.tools.has(t.dataset.v)) t.classList.add("selected"); });
   $$(".tag-ttp").forEach(t => { if (state.filters.ttp === t.dataset.v) t.classList.add("selected"); });
+  $$(".tag-target").forEach(t => { if (state.filters.targets.has(t.dataset.v)) t.classList.add("selected"); });
 
   // Bind entire card click -> modal (except links/tags)
   $$(".incident").forEach(card => {
@@ -1677,6 +1792,10 @@ function openModal(inc) {
       <div><div class="field-label">Type / TTPs</div><div class="modal-tags">${typeTtpLine || "—"}</div></div>
     </div>
 
+    <div class="modal-row">
+      <div><div class="field-label">Target Types</div><div class="modal-tags">${(inc.targets || []).map(t => `<span class="modal-tag modal-tag--target">${t}</span>`).join("") || "—"}</div></div>
+    </div>
+
     ${entityTags ? `
     <div class="field-label">Entities</div>
     <div class="field-value"><div class="modal-tags">${entityTags}</div></div>
@@ -1776,6 +1895,7 @@ function buildFilterURL() {
   if (state.filters.actors.size) p.set("actors", Array.from(state.filters.actors).join(","));
   if (state.filters.countries.size) p.set("countries", Array.from(state.filters.countries).join(","));
   if (state.filters.tools.size) p.set("tools", Array.from(state.filters.tools).join(","));
+  if (state.filters.targets.size) p.set("targets", Array.from(state.filters.targets).join(","));
   if (state.filters.entities.size) p.set("entities", Array.from(state.filters.entities).join(","));
   if (state.filters.ttp) p.set("ttp", state.filters.ttp);
   if (state.filters.region) p.set("region", state.filters.region);

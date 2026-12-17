@@ -1003,3 +1003,10 @@ body {
 .methodology-body,
 .privacy-body,
 .legal-body { font-size: 17px; }
+
+/* Target types */
+.tag.tag-target { background: #fff; border: 1px dashed #2B7A6B; color: #2B7A6B; cursor: pointer; }
+.tag.tag-target.selected { background: #2B7A6B; color: #fff; border-style: solid; }
+.modal-tag--target { border: 1px dashed #2B7A6B; color: #2B7A6B; background: #fff; }
+#target-bars { overflow-x: hidden; }
+#target-pills .pill { max-width: none; }

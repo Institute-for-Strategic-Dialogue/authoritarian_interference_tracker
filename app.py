@@ -247,6 +247,22 @@ def _fetch_all_incidents() -> list[dict]:
     return incidents
 
 
+# Broad target categories. Keys come from the incident-manager
+# (src/target_types.py); order here is display order.
+TARGET_TYPES = [
+    ("elections", "Elections and electoral bodies"),
+    ("government", "Government institutions and officials"),
+    ("military_defense", "Military and defense industry"),
+    ("critical_infrastructure", "Critical infrastructure"),
+    ("media", "Media and journalists"),
+    ("politicians_activists", "Politicians, activists and other critics"),
+    ("communities", "Ethnic, religious and other communities"),
+    ("diaspora_dissidents", "Diaspora and dissidents"),
+    ("private_sector", "Businesses and private-sector organizations"),
+]
+TARGET_DISPLAY = dict(TARGET_TYPES)
+
+
 def _transform(inc: dict) -> dict:
     """Transform an Incident Manager API response into frontend format."""
     actors = [ACTOR_DISPLAY.get(a, a.title()) for a in (inc.get("threat_actors") or [])]
@@ -278,6 +294,7 @@ def _transform(inc: dict) -> dict:
         "review_status": inc.get("review_status"),
         "source": inc.get("source"),
         "ttps": inc.get("ttps") or [],
+        "targets": [TARGET_DISPLAY.get(t, t.replace("_", " ").capitalize()) for t in (inc.get("target_types") or [])],
         # Drop soft-removed entities at the source so they never reach any
         # public visualization (chord, table, network) or related-incident
         # matching.
@@ -419,6 +436,9 @@ def _filter_incidents(incidents, filters):
         if filters.get("tools"):
             if not set(inc["tools"]).intersection(filters["tools"]):
                 continue
+        if filters.get("targets"):
+            if not set(inc.get("targets") or []).intersection(filters["targets"]):
+                continue
         # Date filter uses window-overlap semantics: include an incident
         # whenever its [start_year, end_year] window overlaps with the
         # filter window at all. So a 2013-2015 incident matches a
@@ -448,7 +468,9 @@ def _filter_incidents(incidents, filters):
 
 def _collect_meta(incidents):
     actors, countries, tools, years = Counter(), Counter(), Counter(), Counter()
+    targets = Counter()
     for inc in incidents:
+        for t in inc.get("targets") or []: targets[t] += 1
         for a in inc["actors"]: actors[a] += 1
         for c in inc["countries"]: countries[c] += 1
         for t in inc["tools"]: tools[t] += 1
@@ -459,6 +481,8 @@ def _collect_meta(incidents):
         "tools": sorted(tools.items(), key=lambda x: (-x[1], x[0])),
         "years": sorted(years.items()),
         "regions": list(REGION_GROUPS.keys()),
+        # Fixed order; counts from the current catalog.
+        "targets": [[label, targets[label]] for _, label in TARGET_TYPES],
     }
 
 
@@ -512,6 +536,7 @@ def api_incidents():
         "actors": parse_multi("actors"),
         "countries": parse_multi("countries"),
         "tools": parse_multi("tools"),
+        "targets": parse_multi("targets"),
         "entities": parse_multi("entities"),
         "ttp": request.args.get("ttp", "").strip() or None,
         "q": request.args.get("q", "").strip() or None,
@@ -543,6 +568,15 @@ def api_incidents():
                 tba[t][a] += 1
     stacked_rows = [{"tool": t, "actor": a, "count": c}
                     for t, bucket in tba.items() for a, c in bucket.items()]
+
+    # --- Target type x actor (each incident counted once per pair) ---
+    txa = defaultdict(lambda: defaultdict(int))
+    for inc in filtered:
+        for t in set(inc.get("targets") or []):
+            for a in set(inc["actors"] or ["Unknown"]):
+                txa[t][a] += 1
+    target_rows = [{"target": t, "actor": a, "count": c}
+                   for t, bucket in txa.items() for a, c in bucket.items()]
 
     # --- TTPs x actor, grouped by incident type (TTPs only under their parent type) ---
     ttp_by_type = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
@@ -707,6 +741,7 @@ def api_incidents():
         "incidents": page_items,
         "volume_over_time": volume_rows,
         "stacked": stacked_rows,
+        "target_actor": target_rows,
         "ttp_by_type": ttp_rows,
         "country_actor": country_rows,
         "country_meta": COUNTRY_CENTROIDS,
@@ -1076,6 +1111,8 @@ def _build_export_df(filters):
         "actors": "; ".join(inc["actors"]),
         "countries": "; ".join(inc["countries"]),
         "incident_types": "; ".join(inc["tools"]),
+        "target_types": "; ".join(inc.get("targets") or []),
+        "ttps": "; ".join(inc.get("ttps") or []),
         "source_urls": "; ".join(inc["source_urls"]),
         "source_count": inc["source_count"],
         "summary": inc["summary"],
@@ -1095,7 +1132,7 @@ def _parse_export_filters():
     return {
         "start": int(s) if s else None, "end": int(e) if e else None,
         "actors": pm("actors"), "countries": pm("countries"),
-        "tools": pm("tools"), "entities": pm("entities"),
+        "tools": pm("tools"), "targets": pm("targets"), "entities": pm("entities"),
         "ttp": request.args.get("ttp", "").strip() or None,
         "q": request.args.get("q", "").strip() or None,
         "region": request.args.get("region", "").strip() or None,
