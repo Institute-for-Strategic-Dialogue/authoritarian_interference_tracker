@@ -161,42 +161,18 @@ function _pillStyle(el, color, active) {
 }
 
 function buildFilterUI() {
-  // Incident type pills
-  const toolPills = $("#tool-pills");
-  INCIDENT_TYPES.forEach(t => {
-    const pill = document.createElement("span");
-    pill.className = "pill";
-    pill.dataset.tool = t.name;
-    pill.textContent = t.name;
-    _pillStyle(pill, t.color, false);
-    pill.addEventListener("click", () => {
-      toggleSet(state.filters.tools, t.name);
-      updatePillStates();
-      state.page = 1;
-      refresh();
-    });
-    toolPills.appendChild(pill);
+  // Incident type and target type: multi-select dropdowns with counts.
+  const toolCounts = Object.fromEntries(meta.tools || []);
+  buildMultiSelect($("#ms-tools"), {
+    label: "Type",
+    set: state.filters.tools,
+    items: INCIDENT_TYPES.map(t => ({ value: t.name, label: t.name, color: t.color, count: toolCounts[t.name] || 0 })),
   });
-
-  // Target type pills (fixed order from /api/meta)
-  const targetPills = $("#target-pills");
-  if (targetPills) {
-    (meta.targets || []).forEach(([name, count]) => {
-      const pill = document.createElement("span");
-      pill.className = "pill";
-      pill.dataset.target = name;
-      pill.textContent = name;
-      pill.title = `${count} incident${count === 1 ? "" : "s"}`;
-      _pillStyle(pill, TARGET_COLOR, false);
-      pill.addEventListener("click", () => {
-        toggleSet(state.filters.targets, name);
-        updatePillStates();
-        state.page = 1;
-        refresh();
-      });
-      targetPills.appendChild(pill);
-    });
-  }
+  buildMultiSelect($("#ms-targets"), {
+    label: "Target",
+    set: state.filters.targets,
+    items: (meta.targets || []).map(([name, count]) => ({ value: name, label: name, color: TARGET_COLOR, count })),
+  });
 
   // Actor pills
   const actorPills = $("#actor-pills");
@@ -217,13 +193,13 @@ function buildFilterUI() {
     actorPills.appendChild(pill);
   });
 
-  // Country dropdown
-  const countrySel = $("#country-select");
-  meta.countries.sort((a, b) => a[0].localeCompare(b[0])).forEach(([name]) => {
-    const opt = document.createElement("option");
-    opt.value = name;
-    opt.textContent = name;
-    countrySel.appendChild(opt);
+  // Country: searchable multi-select, alphabetical.
+  buildMultiSelect($("#ms-countries"), {
+    label: "Country",
+    set: state.filters.countries,
+    searchable: true,
+    items: meta.countries.slice().sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([name, count]) => ({ value: name, label: name, count })),
   });
 
   // Region dropdown
@@ -236,18 +212,120 @@ function buildFilterUI() {
   });
 }
 
+// ---- Multi-select dropdowns (Type, Target, Country) ----
+// A button showing the label and how many are picked; a panel of checkboxes
+// with counts. Escape or a click outside closes it.
+const _multiSelects = [];
+
+function buildMultiSelect(root, { label, items, set, searchable = false }) {
+  if (!root) return;
+  root.innerHTML = "";
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "ms-btn";
+  btn.setAttribute("aria-haspopup", "true");
+  btn.setAttribute("aria-expanded", "false");
+  const panel = document.createElement("div");
+  panel.className = "ms-panel";
+  panel.hidden = true;
+  panel.setAttribute("role", "group");
+  panel.setAttribute("aria-label", label);
+  let search = null;
+  if (searchable) {
+    search = document.createElement("input");
+    search.type = "search";
+    search.className = "ms-search";
+    search.placeholder = `Find ${label.toLowerCase()}…`;
+    search.setAttribute("aria-label", `Find ${label.toLowerCase()}`);
+    panel.appendChild(search);
+  }
+  const list = document.createElement("div");
+  list.className = "ms-list";
+  panel.appendChild(list);
+  items.forEach(it => {
+    const opt = document.createElement("label");
+    opt.className = "ms-opt";
+    opt.dataset.text = it.label.toLowerCase();
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = it.value;
+    cb.addEventListener("change", () => {
+      if (cb.checked) set.add(it.value); else set.delete(it.value);
+      state.page = 1;
+      refresh();
+    });
+    opt.appendChild(cb);
+    if (it.color) {
+      const sw = document.createElement("span");
+      sw.className = "ms-swatch";
+      sw.style.background = it.color;
+      opt.appendChild(sw);
+    }
+    const txt = document.createElement("span");
+    txt.className = "ms-text";
+    txt.textContent = it.label;
+    opt.appendChild(txt);
+    if (it.count != null) {
+      const c = document.createElement("span");
+      c.className = "ms-count";
+      c.textContent = it.count;
+      opt.appendChild(c);
+    }
+    list.appendChild(opt);
+  });
+  if (search) {
+    search.addEventListener("input", () => {
+      const q = search.value.trim().toLowerCase();
+      list.querySelectorAll(".ms-opt").forEach(o => { o.hidden = !!q && !o.dataset.text.includes(q); });
+    });
+  }
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = panel.hidden;
+    closeMultiSelects();
+    if (opening) {
+      panel.hidden = false;
+      btn.setAttribute("aria-expanded", "true");
+      const first = search || list.querySelector("input");
+      if (first) first.focus();
+    }
+  });
+  panel.addEventListener("click", (e) => e.stopPropagation());
+  root.append(btn, panel);
+  root._btn = btn;
+  root._panel = panel;
+  root._close = () => { panel.hidden = true; btn.setAttribute("aria-expanded", "false"); };
+  root._sync = () => {
+    list.querySelectorAll("input[type=checkbox]").forEach(cb => { cb.checked = set.has(cb.value); });
+    btn.innerHTML = `${label}${set.size ? ` <span class="ms-n">${set.size}</span>` : ""} <span class="ms-caret" aria-hidden="true">&#9662;</span>`;
+    btn.classList.toggle("has-value", set.size > 0);
+  };
+  root._sync();
+  _multiSelects.push(root);
+}
+
+function closeMultiSelects() { _multiSelects.forEach(r => r._close()); }
+
+function _closeSearchHelp() {
+  const pop = document.getElementById("search-help-pop");
+  const btn = document.getElementById("search-help-btn");
+  if (pop && !pop.hidden) { pop.hidden = true; if (btn) btn.setAttribute("aria-expanded", "false"); }
+}
+
+document.addEventListener("click", (e) => {
+  closeMultiSelects();
+  if (!e.target.closest(".search-box")) _closeSearchHelp();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const open = _multiSelects.find(r => !r._panel.hidden);
+  closeMultiSelects();
+  _closeSearchHelp();
+  if (open) open._btn.focus();
+});
+
 function updatePillStates() {
-  $$(".pill[data-tool]").forEach(p => {
-    const active = state.filters.tools.has(p.dataset.tool);
-    const t = INCIDENT_TYPES.find(x => x.name === p.dataset.tool);
-    p.classList.toggle("active", active);
-    _pillStyle(p, t ? t.color : "#999", active);
-  });
-  $$(".pill[data-target]").forEach(p => {
-    const active = state.filters.targets.has(p.dataset.target);
-    p.classList.toggle("active", active);
-    _pillStyle(p, TARGET_COLOR, active);
-  });
+  _multiSelects.forEach(r => r._sync());
   $$(".pill[data-actor]").forEach(p => {
     const active = state.filters.actors.has(p.dataset.actor);
     p.classList.toggle("active", active);
@@ -260,13 +338,13 @@ function updatePillStates() {
 function redrawCharts() {
   if (!lastData) return;
   const d = lastData;
-  try { renderSankey(d.country_actor || [], d.stacked || [], d.sankey_node_counts || {}); } catch(e) {}
+  try { renderSankey(d.flow || {}, d.sankey_node_counts || {}); } catch(e) {}
   try { renderVolumeChart(d.volume_over_time || []); } catch(e) {}
   try { renderMap(d.country_actor || [], d.country_meta || {}); } catch(e) {}
   try { renderMultilateralBar(d.multilateral_breakdown || {}); } catch(e) {}
   try { renderStacked(d.stacked || []); } catch(e) {}
   try { renderTtpTreemap(d.ttp_by_type || {}); } catch(e) {}
-  try { renderTargetBars(d.target_actor || []); } catch(e) {}
+  try { renderTargetMatrix(d.target_actor || [], d.target_unclassified || {}, d.target_names || {}); } catch(e) {}
   try { renderEntityFiltered(); } catch(e) {}
 }
 
@@ -282,27 +360,37 @@ function bindResize() {
 }
 
 function bindEvents() {
-  // Filter toggle
+  // Filters toggle: the dropdown row shows by default on desktop and
+  // starts hidden on narrow screens. The button counts active filters.
   const toggleBtn = $("#filter-toggle");
   const collapsible = $("#filter-collapsible");
   if (toggleBtn && collapsible) {
-    const isMobile = window.innerWidth <= 900;
-    // Mobile: start collapsed. Desktop: start expanded.
-    if (isMobile) {
-      collapsible.classList.add("collapsed");
-      toggleBtn.classList.add("collapsed");
-    }
-    toggleBtn.addEventListener("click", () => {
-      const isCollapsed = collapsible.classList.contains("collapsed") || collapsible.classList.contains("expanded") === false && isMobile;
-      if (window.innerWidth <= 900) {
-        collapsible.classList.toggle("expanded");
-        toggleBtn.classList.toggle("expanded");
-      } else {
-        collapsible.classList.toggle("collapsed");
-        toggleBtn.classList.toggle("collapsed");
-      }
+    const setOpen = (open) => {
+      collapsible.classList.toggle("collapsed", !open);
+      toggleBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    };
+    setOpen(window.innerWidth > 900);
+    toggleBtn.addEventListener("click", () => setOpen(collapsible.classList.contains("collapsed")));
+  }
+
+  // Search tips popover ("?" in the search box)
+  const helpBtn = $("#search-help-btn");
+  const helpPop = $("#search-help-pop");
+  if (helpBtn && helpPop) {
+    helpBtn.addEventListener("click", () => {
+      const opening = helpPop.hidden;
+      helpPop.hidden = !opening;
+      helpBtn.setAttribute("aria-expanded", opening ? "true" : "false");
     });
   }
+
+  // Sankey right-hand column: target type or country
+  $$(".seg-btn[data-sankey]").forEach(b => b.addEventListener("click", () => {
+    sankeyMode = b.dataset.sankey;
+    if (lastData) renderSankey(lastData.flow || {}, lastData.sankey_node_counts || {});
+  }));
+
+  bindEntityTabs();
 
   // Search (debounced)
   $("#search").addEventListener("input", (e) => {
@@ -312,15 +400,16 @@ function bindEvents() {
     debounceRefresh();
   });
 
-  // Example chips and the "match any" fix in the search explainer.
-  $("#search-explain").addEventListener("click", (e) => {
+  // Example chips (tips popover) and the "match any" fix (explainer).
+  [$("#search-explain"), $("#search-help-pop")].forEach(box => box && box.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-q]");
     if (!btn) return;
     const input = $("#search");
     input.value = btn.dataset.q;
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    _closeSearchHelp();
     input.focus();
-  });
+  }));
   explainSearch();
 
   // Year inputs
@@ -333,17 +422,6 @@ function bindEvents() {
   $("#end-year").addEventListener("change", () => {
     const v = parseInt($("#end-year").value);
     state.filters.end = isNaN(v) ? null : v;
-    state.page = 1;
-    refresh();
-  });
-
-  // Country select — adds to the multi-select set rather than replacing,
-  // then resets to "" so the user can immediately pick another. Chips in
-  // the applied-filters strip handle removal.
-  $("#country-select").addEventListener("change", () => {
-    const v = $("#country-select").value;
-    if (v) state.filters.countries.add(v);
-    $("#country-select").value = "";
     state.page = 1;
     refresh();
   });
@@ -404,6 +482,7 @@ async function refresh() {
   lastData = data;
 
   $("#total-count").textContent = data.total;
+  if ($("#bar-count")) $("#bar-count").textContent = data.total;
 
   // Footer: surface the most-recently-updated incident's timestamp so
   // analysts can tell at a glance how fresh the catalog is.
@@ -429,7 +508,7 @@ async function refresh() {
 
   renderApplied();
   updatePillStates();
-  try { renderSankey(data.country_actor || [], data.stacked || [], data.sankey_node_counts || {}); } catch(e) { console.error("Sankey:", e); }
+  try { renderSankey(data.flow || {}, data.sankey_node_counts || {}); } catch(e) { console.error("Sankey:", e); }
   try { renderVolumeChart(data.volume_over_time || []); } catch(e) { console.error("VolumeChart:", e); }
   if (Array.isArray(data.unmapped_countries) && data.unmapped_countries.length) {
     console.warn("[map] Server reports unmapped countries (won't show on the map):", data.unmapped_countries);
@@ -438,7 +517,7 @@ async function refresh() {
   try { renderMultilateralBar(data.multilateral_breakdown || {}); } catch(e) { console.error("MultilateralBar:", e); }
   try { renderStacked(data.stacked || []); } catch(e) { console.error("Stacked:", e); }
   try { renderTtpTreemap(data.ttp_by_type || {}); } catch(e) { console.error("TtpTreemap:", e); }
-  try { renderTargetBars(data.target_actor || []); } catch(e) { console.error("TargetBars:", e); }
+  try { renderTargetMatrix(data.target_actor || [], data.target_unclassified || {}, data.target_names || {}); } catch(e) { console.error("TargetMatrix:", e); }
   try { renderList(data.incidents || []); } catch(e) { console.error("List:", e); }
   if (entityClickRefresh) {
     entityClickRefresh = false;
@@ -474,7 +553,7 @@ function renderApplied() {
   state.filters.tools.forEach(v => chip("Type", v, () => state.filters.tools.delete(v)));
   state.filters.targets.forEach(v => chip("Target", v, () => state.filters.targets.delete(v)));
   state.filters.actors.forEach(v => chip("Actor", v, () => state.filters.actors.delete(v)));
-  state.filters.countries.forEach(v => chip("Country", v, () => { state.filters.countries.delete(v); $("#country-select").value = ""; }));
+  state.filters.countries.forEach(v => chip("Country", v, () => state.filters.countries.delete(v)));
   state.filters.entities.forEach(v => chip("Entity", v, () => { state.filters.entities.delete(v); selectedEntities.delete(v); }));
   if (state.filters.ttp) chip("TTP", state.filters.ttp, () => { state.filters.ttp = ""; });
   if (state.filters.region) chip("Region", state.filters.region, () => { state.filters.region = ""; $("#region-select").value = ""; });
@@ -482,7 +561,12 @@ function renderApplied() {
   if (state.filters.start) chip("From", state.filters.start, () => { state.filters.start = null; $("#start-year").value = ""; });
   if (state.filters.end) chip("To", state.filters.end, () => { state.filters.end = null; $("#end-year").value = ""; });
 
-  $("#clearAll").style.display = hasAny ? "" : "none";
+  const row = wrap.closest(".applied-row");
+  if (row) row.hidden = !hasAny;
+  // With the filter row collapsed, the Filters button says how many are on.
+  const n = wrap.children.length;
+  const tb = $("#filter-toggle");
+  if (tb) tb.textContent = n ? `Filters (${n})` : "Filters";
 }
 
 function clearAll() {
@@ -498,7 +582,6 @@ function clearAll() {
   state.filters.mgroup = "";
   state.filters.start = null; $("#start-year").value = "";
   state.filters.end = null; $("#end-year").value = "";
-  $("#country-select").value = "";
   state.page = 1;
   refresh();
 }
@@ -743,14 +826,110 @@ function bindVolumeSlider() {
 // ========================================================================
 // SANKEY CHART (incident type -> actor -> country)
 // ========================================================================
-function renderSankey(countryRows, stackedRows, nodeCounts = {}) {
+// Right-hand column of the flow: "target" (target type) or "country".
+// null until the user picks one; until then it shows target types, unless
+// nothing in view has a target type yet (e.g. before the backfill has run).
+let sankeyMode = null;
+const SANKEY_NO_FILTER = new Set(["Not yet classified", "Unspecified", "Unknown", "Others"]);
+
+function _sankeyMode(flow) {
+  if (sankeyMode) return sankeyMode;
+  const classified = (flow.target || []).some(r => r.to !== "Not yet classified");
+  return classified ? "target" : "country";
+}
+
+// Split a label over at most two lines of roughly `max` characters.
+function _wrap2(name, max) {
+  if (name.length <= max) return [name];
+  const words = name.split(" ");
+  let l1 = "", rest = [];
+  for (let i = 0; i < words.length; i++) {
+    const next = (l1 + " " + words[i]).trim();
+    if (!rest.length && next.length <= max) l1 = next; else rest.push(words[i]);
+  }
+  if (!l1) { l1 = name.slice(0, max); rest = [name.slice(max)]; }
+  let l2 = rest.join(" ");
+  if (l2.length > max) l2 = l2.slice(0, max - 1) + "…";
+  return [l1, l2];
+}
+
+// Select every (set, value) pair, or clear them all if they're already on.
+function _toggleTogether(pairs) {
+  const allOn = pairs.every(([set, v]) => set.has(v));
+  pairs.forEach(([set, v]) => { if (allOn) set.delete(v); else set.add(v); });
+}
+
+function renderSankey(flow, nodeCounts = {}) {
   const el = d3.select("#sankey-chart");
   el.selectAll("*").remove();
+  flow = flow || {};
 
-  if (!countryRows.length && !stackedRows.length) {
+  const mode = _sankeyMode(flow);
+  $$(".seg-btn[data-sankey]").forEach(b => {
+    const on = b.dataset.sankey === mode;
+    b.classList.toggle("seg-btn--active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const sub = document.getElementById("sankey-sub");
+  if (sub) sub.innerHTML = `actor &rarr; type &rarr; ${mode === "target" ? "target type" : "target country"}`;
+
+  let rows = (flow[mode] || []).slice();
+  if (!rows.length) {
     el.append("div").style("padding", "2rem").style("color", "#666").text("No data available.");
     return;
   }
+
+  // End column. Countries: the 10 busiest, the rest folded into "Others".
+  const endTotals = {};
+  rows.forEach(r => { endTotals[r.to] = (endTotals[r.to] || 0) + r.count; });
+  let endNames = Object.entries(endTotals).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  let folded = [];
+  if (mode === "country" && endNames.length > 11) {
+    const keep = new Set(endNames.slice(0, 10));
+    folded = endNames.slice(10);
+    rows = rows.map(r => keep.has(r.to) ? r : { ...r, to: "Others" });
+    endNames = [...endNames.slice(0, 10), "Others"];
+  }
+
+  // Aggregate. Left links = the same paths summed over the end column, so
+  // each incident-type node's inflow equals its outflow exactly.
+  const actorTool = {}, toolEnd = {}, actorTotals = {}, toolTotals = {};
+  rows.forEach(r => {
+    const k1 = `${r.actor}|||${r.tool}`;
+    actorTool[k1] = (actorTool[k1] || 0) + r.count;
+    const k2 = `${r.actor}|||${r.tool}|||${r.to}`;
+    toolEnd[k2] = (toolEnd[k2] || 0) + r.count;
+    actorTotals[r.actor] = (actorTotals[r.actor] || 0) + r.count;
+    toolTotals[r.tool] = (toolTotals[r.tool] || 0) + r.count;
+  });
+  const byTotal = (obj) => Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([n]) => n);
+
+  const uniq = {
+    actor: nodeCounts.actor || {},
+    tool: nodeCounts.tool || {},
+    end: (mode === "target" ? nodeCounts.target : nodeCounts.country) || {},
+  };
+  const nodes = [];
+  const nodeIdx = {};
+  const addNode = (column, name, fallback) => {
+    nodeIdx[`${column}:${name}`] = nodes.length;
+    let real = uniq[column][name];
+    if (name === "Others" && column === "end") real = folded.reduce((acc, n) => acc + (uniq.end[n] || 0), 0);
+    nodes.push({ name, column, realCount: real != null ? real : fallback });
+  };
+  byTotal(actorTotals).forEach(a => addNode("actor", a, actorTotals[a]));
+  byTotal(toolTotals).forEach(t => addNode("tool", t, toolTotals[t]));
+  endNames.forEach(x => addNode("end", x, endTotals[x] || 0));
+
+  const links = [];
+  Object.entries(actorTool).forEach(([k, value]) => {
+    const [actor, tool] = k.split("|||");
+    links.push({ source: nodeIdx[`actor:${actor}`], target: nodeIdx[`tool:${tool}`], value, actor });
+  });
+  Object.entries(toolEnd).forEach(([k, value]) => {
+    const [actor, tool, to] = k.split("|||");
+    links.push({ source: nodeIdx[`tool:${tool}`], target: nodeIdx[`end:${to}`], value, actor });
+  });
 
   const container = document.querySelector(".viz-sankey");
   const width = Math.max(400, container.clientWidth - 32);
@@ -758,147 +937,36 @@ function renderSankey(countryRows, stackedRows, nodeCounts = {}) {
   const margin = { top: 10, right: 16, bottom: 10, left: 16 };
   const innerW = width - margin.left - margin.right;
   const innerH = height - margin.top - margin.bottom;
-
-  // --- Aggregate data ---
-  // Left side: tool -> actor counts (from stacked)
-  const toolActorAgg = {};
-  stackedRows.forEach(r => {
-    const key = `${r.tool}|||${r.actor}`;
-    toolActorAgg[key] = (toolActorAgg[key] || 0) + r.count;
-  });
-
-  // Right side: actor -> country counts (group beyond top 15 into "Others")
-  const countryTotals = {};
-  countryRows.forEach(r => { countryTotals[r.country] = (countryTotals[r.country] || 0) + r.count; });
-  const sortedCountries = Object.entries(countryTotals).sort((a, b) => b[1] - a[1]);
-  const topCountries = sortedCountries.slice(0, 10).map(([n]) => n);
-  const topSet = new Set(topCountries);
-  const hasOthers = sortedCountries.length > 15;
-
-  const actorCountryAgg = {};
-  countryRows.forEach(r => {
-    const country = topSet.has(r.country) ? r.country : (hasOthers ? "Others" : r.country);
-    const key = `${r.actor}|||${country}`;
-    actorCountryAgg[key] = (actorCountryAgg[key] || 0) + r.count;
-  });
-
-  const countryNodes = [...topCountries];
-  if (hasOthers) countryNodes.push("Others");
-
-  // Collect unique names per column, sorted by total value (descending)
-  const toolTotals = {};
-  stackedRows.forEach(r => { toolTotals[r.tool] = (toolTotals[r.tool] || 0) + r.count; });
-  const toolsInData = Object.entries(toolTotals).sort((a, b) => b[1] - a[1]).map(([n]) => n);
-
-  const actorTotals = {};
-  [...stackedRows, ...countryRows].forEach(r => { actorTotals[r.actor] = (actorTotals[r.actor] || 0) + r.count; });
-  const actorsInData = Object.entries(actorTotals).sort((a, b) => b[1] - a[1]).map(([n]) => n);
-
-  // Build node list: [tools..., actors..., countries...]
-  const nodes = [];
-  const nodeMap = {};
-  let idx = 0;
-  const countryNodeTotals = {};
-  countryRows.forEach(r => {
-    const country = topSet.has(r.country) ? r.country : (hasOthers ? "Others" : r.country);
-    countryNodeTotals[country] = (countryNodeTotals[country] || 0) + r.count;
-  });
-  // Prefer the unique-incident counts from the API (sum lines up with the
-  // headline filter total). Fall back to the multiplicative band totals if
-  // the API didn't ship the new field for some reason.
-  const uniqTool = nodeCounts.tool || {};
-  const uniqActor = nodeCounts.actor || {};
-  const uniqCountry = nodeCounts.country || {};
-  toolsInData.forEach(t => {
-    nodeMap[`tool:${t}`] = idx;
-    nodes.push({ name: t, column: "tool", realCount: uniqTool[t] != null ? uniqTool[t] : toolTotals[t] });
-    idx++;
-  });
-  actorsInData.forEach(a => {
-    nodeMap[`actor:${a}`] = idx;
-    nodes.push({ name: a, column: "actor", realCount: uniqActor[a] != null ? uniqActor[a] : actorTotals[a] });
-    idx++;
-  });
-  countryNodes.forEach(c => {
-    nodeMap[`country:${c}`] = idx;
-    // "Others" bucket has no single API key — sum the unique counts of the
-    // countries it absorbs. Top countries use their direct unique count.
-    let unique;
-    if (c === "Others") {
-      unique = sortedCountries
-        .slice(10)
-        .reduce((acc, [name]) => acc + (uniqCountry[name] || 0), 0);
-    } else {
-      unique = uniqCountry[c] != null ? uniqCountry[c] : (countryNodeTotals[c] || 0);
-    }
-    nodes.push({ name: c, column: "country", realCount: unique });
-    idx++;
-  });
-
-  // Build links
-  // Build raw links and then normalize so both sides of each actor balance
-  const rawToolActor = [];
-  for (const [key, value] of Object.entries(toolActorAgg)) {
-    const [tool, actor] = key.split("|||");
-    const s = nodeMap[`tool:${tool}`];
-    const t = nodeMap[`actor:${actor}`];
-    if (s !== undefined && t !== undefined) rawToolActor.push({ source: s, target: t, value, actor });
-  }
-
-  const rawActorCountry = [];
-  for (const [key, value] of Object.entries(actorCountryAgg)) {
-    const [actor, country] = key.split("|||");
-    const s = nodeMap[`actor:${actor}`];
-    const t = nodeMap[`country:${country}`];
-    if (s !== undefined && t !== undefined) rawActorCountry.push({ source: s, target: t, value, actor });
-  }
-
-  // For each actor, compute totals from both sides and scale the larger side down
-  const leftTotals = {};
-  const rightTotals = {};
-  rawToolActor.forEach(l => { leftTotals[l.actor] = (leftTotals[l.actor] || 0) + l.value; });
-  rawActorCountry.forEach(l => { rightTotals[l.actor] = (rightTotals[l.actor] || 0) + l.value; });
-
-  const links = [];
-  rawToolActor.forEach(l => {
-    const lt = leftTotals[l.actor] || 1;
-    const rt = rightTotals[l.actor] || 1;
-    const scale = rt / lt; // scale left to match right
-    links.push({ source: l.source, target: l.target, value: l.value * scale });
-  });
-  rawActorCountry.forEach(l => {
-    links.push({ source: l.source, target: l.target, value: l.value });
-  });
-
-  if (!links.length) {
-    el.append("div").style("padding", "2rem").style("color", "#666").text("No flow data.");
-    return;
-  }
+  const nodeW = 130;
 
   const svg = el.append("svg").attr("width", width).attr("height", height);
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
 
-  const sankey = d3.sankey()
+  const graph = d3.sankey()
     .nodeId(d => d.index)
-    .nodeWidth(130)
+    .nodeWidth(nodeW)
     .nodePadding(3)
     .nodeAlign(d3.sankeyCenter)
     .iterations(64)
-    .extent([[0, 0], [innerW, innerH]]);
+    .extent([[0, 0], [innerW, innerH]])({ nodes: nodes.map(d => ({ ...d })), links: links.map(d => ({ ...d })) });
 
-  const graph = sankey({ nodes: nodes.map(d => ({...d})), links: links.map(d => ({...d})) });
-
-  // Enforce minimum height on country nodes so labels always fit
+  // Minimum height on end nodes so their labels always fit.
   const minNodeH = 16;
   graph.nodes.forEach(n => {
-    if (n.column === "country" && (n.y1 - n.y0) < minNodeH) {
+    if (n.column === "end" && (n.y1 - n.y0) < minNodeH) {
       const mid = (n.y0 + n.y1) / 2;
       n.y0 = mid - minNodeH / 2;
       n.y1 = mid + minNodeH / 2;
     }
   });
 
-  // Links
+  const endSet = mode === "target" ? state.filters.targets : state.filters.countries;
+  const setFor = (col) => col === "actor" ? state.filters.actors : col === "tool" ? state.filters.tools : endSet;
+  const isSelected = (d) => setFor(d.column).has(d.name);
+  const endColor = mode === "target" ? TARGET_COLOR : "#5c6771";
+  const colorFor = (d) => d.column === "actor" ? actorColor(d.name) : d.column === "tool" ? toolColor(d.name) : endColor;
+
+  // Links, coloured by actor so each actor's share reads through to the end.
   g.append("g")
     .selectAll("path")
     .data(graph.links)
@@ -906,32 +974,22 @@ function renderSankey(countryRows, stackedRows, nodeCounts = {}) {
     .append("path")
     .attr("class", "sankey-link")
     .attr("d", d3.sankeyLinkHorizontal())
-    .attr("stroke", d => {
-      // Color by actor (the middle column)
-      const src = d.source;
-      const tgt = d.target;
-      if (src.column === "actor") return actorColor(src.name);
-      if (tgt.column === "actor") return actorColor(tgt.name);
-      return "#999";
-    })
+    .attr("stroke", d => actorColor(d.actor))
     .attr("stroke-width", d => Math.max(1, d.width))
     .on("click", (_, d) => {
-      const src = d.source;
-      const tgt = d.target;
-      if (src.column === "tool" && tgt.column === "actor") {
-        toggleSet(state.filters.tools, src.name);
-        toggleSet(state.filters.actors, tgt.name);
-      } else if (src.column === "actor" && tgt.column === "country") {
-        toggleSet(state.filters.actors, src.name);
-        toggleSet(state.filters.countries, tgt.name);
-      }
+      const pairs = [[state.filters.actors, d.actor]];
+      if (d.source.column === "tool") pairs.push([state.filters.tools, d.source.name]);
+      if (d.target.column === "tool") pairs.push([state.filters.tools, d.target.name]);
+      if (d.target.column === "end" && !SANKEY_NO_FILTER.has(d.target.name)) pairs.push([endSet, d.target.name]);
+      _toggleTogether(pairs);
       state.page = 1;
       refresh();
     })
     .append("title")
-    .text(d => `${d.source.name} \u2192 ${d.target.name}: ${Math.round(d.value)}`);
+    .text(d => d.source.column === "actor"
+      ? `${d.source.name} → ${d.target.name}`
+      : `${d.actor}: ${d.source.name} → ${d.target.name}`);
 
-  // Nodes
   const node = g.append("g")
     .selectAll("g")
     .data(graph.nodes)
@@ -939,117 +997,60 @@ function renderSankey(countryRows, stackedRows, nodeCounts = {}) {
     .append("g")
     .attr("class", "sankey-node");
 
-  function isSankeySelected(d) {
-    if (d.column === "actor") return state.filters.actors.has(d.name);
-    if (d.column === "tool") return state.filters.tools.has(d.name);
-    if (d.column === "country") return state.filters.countries.has(d.name);
-    return false;
-  }
-
   node.append("rect")
     .attr("x", d => d.x0)
     .attr("y", d => d.y0)
     .attr("width", d => Math.max(0, d.x1 - d.x0))
     .attr("height", d => Math.max(1, d.y1 - d.y0))
-    .attr("fill", d => {
-      const c = d.column === "actor" ? actorColor(d.name)
-              : d.column === "tool" ? toolColor(d.name)
-              : "#5c6771";
-      return blendToBase(c, isSankeySelected(d) ? 0.35 : 0.15);
-    })
-    .attr("stroke", d => {
-      if (isSankeySelected(d)) return "#333";
-      if (d.column === "actor") return actorColor(d.name);
-      if (d.column === "tool") return toolColor(d.name);
-      return "#999";
-    })
-    .attr("stroke-width", d => isSankeySelected(d) ? 2.5 : 1.5)
+    .attr("fill", d => blendToBase(colorFor(d), isSelected(d) ? 0.35 : 0.15))
+    .attr("stroke", d => isSelected(d) ? "#333" : colorFor(d))
+    .attr("stroke-width", d => isSelected(d) ? 2.5 : 1.5)
     .attr("rx", 4)
+    .style("cursor", d => (d.column === "end" && SANKEY_NO_FILTER.has(d.name)) ? "default" : "pointer")
     .on("click", (_, d) => {
-      if (d.column === "actor") toggleSet(state.filters.actors, d.name);
-      else if (d.column === "tool") toggleSet(state.filters.tools, d.name);
-      else if (d.column === "country") toggleSet(state.filters.countries, d.name);
+      if (d.column === "end" && SANKEY_NO_FILTER.has(d.name)) return;
+      toggleSet(setFor(d.column), d.name);
       state.page = 1;
       refresh();
     });
 
-  // Hover tooltip — body-level so it escapes the sankey card's
-  // overflow:hidden bounds and never crosses page chrome boundaries.
   node.on("mouseenter", function(e, d) {
-    const count = d.realCount || Math.round(d.value);
     showFloatingTip(this,
-      `<strong>${d.name}</strong> <span style="color:#aab;margin-left:4px;">${count}</span>`
+      `<strong>${d.name}</strong> <span style="color:#aab;margin-left:4px;">${d.realCount} incident${d.realCount === 1 ? "" : "s"}</span>`
     );
   }).on("mouseleave", function() {
     hideFloatingTip();
   });
 
-  // Labels — inside the node rects
-  const nodeW = 130;
+  // Labels inside the boxes: name (up to two lines) and unique count.
   node.each(function(d) {
     const nodeH = d.y1 - d.y0;
     if (nodeH < minNodeH * 0.8) return;
-
     const grp = d3.select(this);
     const cx = (d.x0 + d.x1) / 2;
     const cy = (d.y0 + d.y1) / 2;
-
-    let fontSize = 11;
-    let fill = "#444";
-    let fontWeight = "600";
-
-    if (d.column === "actor") {
-      fontSize = 13;
-      fontWeight = "700";
-      fill = "#333";
-    }
-
-    // For tools (left column): allow text to wrap to two lines if needed
-    if (d.column === "tool" && d.name.length > 16 && nodeH >= 28) {
-      // Split into two lines
-      const words = d.name.split(" ");
-      let line1 = "", line2 = "";
-      for (const w of words) {
-        if ((line1 + " " + w).trim().length <= 16 && !line2) {
-          line1 = (line1 + " " + w).trim();
-        } else {
-          line2 = (line2 + " " + w).trim();
-        }
-      }
-      const textEl = grp.append("text")
-        .attr("x", cx).attr("text-anchor", "middle")
-        .style("font-size", fontSize + "px").style("fill", fill)
-        .style("font-weight", fontWeight)
-        .style("font-family", "'Inter', sans-serif")
-        .style("pointer-events", "none");
-      textEl.append("tspan").attr("x", cx).attr("dy", "-0.6em").text(line1);
-      textEl.append("tspan").attr("x", cx).attr("dy", "1.1em").text(line2);
-      textEl.attr("y", cy);
-      if (nodeH >= 36) {
-        grp.append("text").attr("x", cx).attr("y", d.y1 - 4)
-          .attr("text-anchor", "middle")
-          .text(d.realCount || Math.round(d.value)).style("font-size", "9px").style("fill", "#999")
-          .style("font-family", "'Space Mono', monospace").style("pointer-events", "none");
-      }
-    } else {
-      // Single line, truncate if needed
-      const maxChars = d.column === "actor" ? 14 : 16;
-      const label = d.name.length > maxChars ? d.name.substring(0, maxChars - 1) + "…" : d.name;
-      const hasRoom = nodeH >= 28;
-      grp.append("text")
-        .attr("x", cx).attr("y", hasRoom ? cy - 3 : cy).attr("dy", "0.35em")
+    const isActor = d.column === "actor";
+    const fontSize = isActor ? 13 : 11;
+    const lines = isActor ? [d.name.length > 14 ? d.name.slice(0, 13) + "…" : d.name]
+                          : (nodeH >= 28 ? _wrap2(d.name, 18) : [d.name.length > 18 ? d.name.slice(0, 17) + "…" : d.name]);
+    const showCount = nodeH >= (lines.length > 1 ? 40 : 28);
+    const lineH = fontSize * 1.1;
+    const blockH = lines.length * lineH + (showCount ? 11 : 0);
+    let y = cy - blockH / 2 + lineH * 0.8;
+    const text = grp.append("text")
+      .attr("text-anchor", "middle")
+      .style("font-size", fontSize + "px").style("fill", isActor ? "#333" : "#444")
+      .style("font-weight", isActor ? "700" : "600")
+      .style("font-family", "'Inter', sans-serif")
+      .style("pointer-events", "none");
+    lines.forEach((ln, i) => {
+      text.append("tspan").attr("x", cx).attr("y", y + i * lineH).text(ln);
+    });
+    if (showCount) {
+      grp.append("text").attr("x", cx).attr("y", y + lines.length * lineH + 1)
         .attr("text-anchor", "middle")
-        .text(label)
-        .style("font-size", fontSize + "px").style("fill", fill)
-        .style("font-weight", fontWeight)
-        .style("font-family", "'Inter', sans-serif")
-        .style("pointer-events", "none");
-      if (hasRoom) {
-        grp.append("text").attr("x", cx).attr("y", cy + 10).attr("dy", "0.35em")
-          .attr("text-anchor", "middle")
-          .text(d.realCount || Math.round(d.value)).style("font-size", "9px").style("fill", "#999")
-          .style("font-family", "'Space Mono', monospace").style("pointer-events", "none");
-      }
+        .text(d.realCount).style("font-size", "9px").style("fill", "#999")
+        .style("font-family", "'Space Mono', monospace").style("pointer-events", "none");
     }
   });
 }
@@ -1390,76 +1391,153 @@ function renderStacked(rows) {
 }
 
 // ========================================================================
-// TARGET TYPES (horizontal bars, stacked by actor; click to filter)
+// WHO TARGETS WHAT: threat actor x target type matrix
+// Click a cell to filter the page to that pair and list the named targets
+// (entities tagged as targets) in those incidents.
 // ========================================================================
 const TARGET_COLOR = "#2B7A6B";
 
-function renderTargetBars(rows) {
-  const el = d3.select("#target-bars");
-  if (el.empty()) return;
-  el.selectAll("*").remove();
-  if (!rows.length) {
-    el.append("div").style("padding", "1rem").style("color", "#999").style("text-align", "center")
-      .style("font-size", "13px").text("No target types for this selection yet.");
+function _esc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function _hexRgb(hex) {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map(c => c + c).join("") : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function renderTargetMatrix(rows, unclassified, names) {
+  const el = document.getElementById("target-matrix");
+  const drill = document.getElementById("target-drill");
+  if (!el) return;
+  unclassified = unclassified || {};
+  names = names || {};
+
+  const targets = (meta.targets || []).map(t => t[0]);
+  const counts = {};
+  rows.forEach(r => { counts[`${r.actor}|||${r.target}`] = r.count; });
+  const actors = (meta.actors || []).map(a => a[0])
+    .filter(a => rows.some(r => r.actor === a) || unclassified[a]);
+  rows.forEach(r => { if (!actors.includes(r.actor)) actors.push(r.actor); });
+  const uncTotal = Object.values(unclassified).reduce((a, b) => a + b, 0);
+
+  if (!actors.length) {
+    el.innerHTML = '<p class="tm-empty">No incidents match the current filters.</p>';
+    if (drill) drill.innerHTML = "";
     return;
   }
-  const order = (meta.targets || []).map(t => t[0]);
-  const totals = d3.rollup(rows, v => d3.sum(v, d => d.count), d => d.target);
-  const targets = Array.from(totals.keys()).sort((a, b) => totals.get(b) - totals.get(a) || order.indexOf(a) - order.indexOf(b));
-  const actors = Array.from(new Set(rows.map(d => d.actor))).sort();
-  const cell = new Map(rows.map(d => [d.target + "\u0000" + d.actor, d.count]));
+  if (!rows.length) {
+    el.innerHTML = `<p class="tm-empty">None of the ${uncTotal} incident${uncTotal === 1 ? "" : "s"} in this view has a target type yet.</p>`;
+    if (drill) drill.innerHTML = "";
+    return;
+  }
 
-  const container = el.node().parentNode;
-  const width = Math.max(320, container.clientWidth - 32);
-  const narrow = width < 560;
-  const labelW = narrow ? 150 : 270;
-  const rowH = 26;
-  const height = targets.length * rowH + 40;
-  const svg = el.append("svg").attr("width", width).attr("height", height)
-    .attr("role", "img").attr("aria-label", "Incidents by target type, split by threat actor");
-  const x = d3.scaleLinear().domain([0, d3.max(targets, t => totals.get(t)) || 1]).range([labelW, width - 40]);
-  const y = d3.scaleBand().domain(targets).range([4, height - 30]).paddingInner(0.25);
+  const max = Math.max(1, ...rows.map(r => r.count));
+  const selA = state.filters.actors.size === 1 ? [...state.filters.actors][0] : null;
+  const selT = state.filters.targets.size === 1 ? [...state.filters.targets][0] : null;
+  const showUnc = uncTotal > 0;
 
-  targets.forEach(target => {
-    const active = state.filters.targets.has(target);
-    const g = svg.append("g").style("cursor", "pointer")
-      .on("click", () => { toggleSet(state.filters.targets, target); state.page = 1; refresh(); });
-    g.append("text").attr("x", labelW - 10).attr("y", y(target) + y.bandwidth() / 2 + 4)
-      .attr("text-anchor", "end").style("font-size", narrow ? "10.5px" : "11.5px")
-      .style("font-weight", active ? "700" : "600").style("fill", active ? TARGET_COLOR : "#5C6771")
-      .style("font-family", "'Inter', sans-serif")
-      .text(narrow && target.length > 24 ? target.slice(0, 23) + "\u2026" : target)
-      .append("title").text(target);
-    let x0 = labelW;
-    actors.forEach(actor => {
-      const v = cell.get(target + "\u0000" + actor) || 0;
-      if (!v) return;
-      const w = Math.max(0, x(v) - x(0));
-      svg.append("rect").attr("class", "sb-seg")
-        .attr("x", x0).attr("y", y(target)).attr("width", w).attr("height", y.bandwidth())
-        .attr("fill", actorColor(actor)).attr("rx", 1).style("cursor", "pointer")
-        .on("click", () => {
-          toggleSet(state.filters.targets, target);
-          toggleSet(state.filters.actors, actor);
-          state.page = 1; refresh();
-        })
-        .append("title").text(`${target} \u2022 ${actor}: ${v}`);
-      x0 += w;
-    });
-    svg.append("text").attr("x", x0 + 6).attr("y", y(target) + y.bandwidth() / 2 + 4)
-      .style("font-size", "11px").style("fill", "#5C6771").style("font-family", "'Inter', sans-serif")
-      .text(totals.get(target));
+  let html = '<table class="tm"><thead><tr><th scope="col" class="tm-corner">Actor</th>';
+  targets.forEach(t => {
+    const on = state.filters.targets.has(t);
+    html += `<th scope="col"><button type="button" class="tm-col${on ? " is-on" : ""}" data-target="${_esc(t)}" aria-pressed="${on}">${_esc(t)}</button></th>`;
   });
-
-  const legend = svg.append("g").attr("transform", `translate(${labelW}, ${height - 14})`);
-  let lx = 0;
+  if (showUnc) html += '<th scope="col" class="tm-unc-h">Not yet classified</th>';
+  html += "</tr></thead><tbody>";
   actors.forEach(a => {
-    const g = legend.append("g").attr("transform", `translate(${lx}, 0)`);
-    g.append("rect").attr("width", 10).attr("height", 10).attr("rx", 2).attr("fill", actorColor(a));
-    const txt = g.append("text").attr("x", 14).attr("y", 9).text(a)
-      .style("font-size", "11px").style("fill", "#5C6771").style("font-family", "'Inter', sans-serif");
-    lx += 14 + txt.node().getComputedTextLength() + 14;
+    const color = actorColor(a);
+    const [r, g, b] = _hexRgb(color);
+    const on = state.filters.actors.has(a);
+    html += `<tr><th scope="row"><button type="button" class="tm-row${on ? " is-on" : ""}" data-actor="${_esc(a)}" aria-pressed="${on}"><span class="tm-swatch" style="background:${color}"></span>${_esc(a)}</button></th>`;
+    targets.forEach(t => {
+      const c = counts[`${a}|||${t}`] || 0;
+      if (!c) { html += '<td class="tm-zero" aria-label="0">&middot;</td>'; return; }
+      const alpha = 0.1 + 0.75 * (c / max);
+      const sel = a === selA && t === selT;
+      html += `<td><button type="button" class="tm-cell${sel ? " is-sel" : ""}" data-actor="${_esc(a)}" data-target="${_esc(t)}"`
+        + ` style="background:rgba(${r},${g},${b},${alpha.toFixed(2)});color:${alpha > 0.5 ? "#fff" : "#1C2024"}"`
+        + ` aria-label="${_esc(a)}, ${_esc(t)}: ${c} incident${c === 1 ? "" : "s"}" aria-pressed="${sel}">${c}</button></td>`;
+    });
+    if (showUnc) html += `<td class="tm-unc">${unclassified[a] || "&middot;"}</td>`;
+    html += "</tr>";
   });
+  html += "</tbody></table>";
+  el.innerHTML = html;
+
+  el.querySelectorAll(".tm-cell").forEach(btn => btn.addEventListener("click", () => {
+    const a = btn.dataset.actor, t = btn.dataset.target;
+    if (a === selA && t === selT) {
+      state.filters.actors.delete(a);
+      state.filters.targets.delete(t);
+    } else {
+      state.filters.actors.clear(); state.filters.actors.add(a);
+      state.filters.targets.clear(); state.filters.targets.add(t);
+    }
+    state.page = 1;
+    refresh();
+  }));
+  el.querySelectorAll(".tm-col").forEach(btn => btn.addEventListener("click", () => {
+    toggleSet(state.filters.targets, btn.dataset.target); state.page = 1; refresh();
+  }));
+  el.querySelectorAll(".tm-row").forEach(btn => btn.addEventListener("click", () => {
+    toggleSet(state.filters.actors, btn.dataset.actor); state.page = 1; refresh();
+  }));
+
+  // Drill-down under the matrix.
+  if (!drill) return;
+  if (!(selA && selT)) {
+    drill.innerHTML = '<p class="tm-hint">Click a cell to filter the page to those incidents and list the named targets behind them.</p>';
+    return;
+  }
+  const list = names[`${selA}|||${selT}`] || [];
+  let d = `<div class="tm-drill-h">Named targets in <strong>${_esc(selA)}</strong> &times; <strong>${_esc(selT)}</strong> incidents</div>`;
+  if (!list.length) {
+    d += '<p class="tm-hint">No named targets are recorded for these incidents.</p>';
+  } else {
+    d += '<div class="tm-names">' + list.map(n => {
+      const on = state.filters.entities.has(n.normalized_name);
+      return `<button type="button" class="tm-name${on ? " is-on" : ""}" data-norm="${_esc(n.normalized_name)}" aria-pressed="${on}">${_esc(n.name)} <span>${n.count}</span></button>`;
+    }).join("") + "</div>";
+  }
+  drill.innerHTML = d;
+  drill.querySelectorAll(".tm-name").forEach(btn => btn.addEventListener("click", () => {
+    toggleSet(state.filters.entities, btn.dataset.norm); state.page = 1; refresh();
+  }));
+}
+
+// Matrix / Named entities tabs in the same card.
+const ENT_TAB_TEXT = {
+  matrix: {
+    heading: "WHO TARGETS WHAT",
+    sub: "threat actor &times; target type &middot; click a cell to filter",
+    tip: "Each cell counts incidents where that actor went after that kind of target. An incident can have more than one target type, so a row can add up to more than the actor's incident total. Click a cell to filter the page and see the named targets behind it.",
+  },
+  entities: {
+    heading: "NAMED ENTITIES",
+    sub: "co-occurrence by incident",
+    tip: "Chord arcs around the perimeter are entities sized by incident count. Lines between arcs show co-occurrence in the same incident. The network view is an alternate force-directed layout.",
+  },
+};
+
+function bindEntityTabs() {
+  const tabs = $$(".ent-tab");
+  tabs.forEach(b => b.addEventListener("click", () => {
+    const tab = b.dataset.tab;
+    tabs.forEach(x => {
+      const on = x === b;
+      x.classList.toggle("seg-btn--active", on);
+      x.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("#ent-panel-matrix").hidden = tab !== "matrix";
+    $("#ent-panel-entities").hidden = tab !== "entities";
+    const txt = ENT_TAB_TEXT[tab];
+    $("#ent-heading").textContent = txt.heading;
+    $("#ent-sub").innerHTML = txt.sub;
+    $("#ent-tip").setAttribute("data-tip", txt.tip);
+    // The chord measures its container, so draw it once it's visible.
+    if (tab === "entities") renderEntityFiltered();
+  }));
 }
 
 // ========================================================================
@@ -2418,10 +2496,10 @@ function bindInfoTips() {
   document.querySelectorAll('.info-tip[data-tip]').forEach(el => {
     if (el._tipBound) return;
     el._tipBound = true;
-    const text = el.getAttribute('data-tip');
-    el.addEventListener('mouseenter', () => showFloatingTip(el, text));
+    // Read the text on each show: some tips change (e.g. the matrix/entities tabs).
+    el.addEventListener('mouseenter', () => showFloatingTip(el, el.getAttribute('data-tip')));
     el.addEventListener('mouseleave', hideFloatingTip);
-    el.addEventListener('focus', () => showFloatingTip(el, text));
+    el.addEventListener('focus', () => showFloatingTip(el, el.getAttribute('data-tip')));
     el.addEventListener('blur', hideFloatingTip);
   });
 }
@@ -2615,10 +2693,10 @@ function explainSearch() {
   const box = document.getElementById("search-explain");
   const input = document.getElementById("search");
   if (!box || !input) return;
-  if (!box.dataset.defaultHtml) box.dataset.defaultHtml = box.innerHTML;
   const q = input.value.trim();
   const groups = q ? parseSearchForDisplay(q) : [];
-  if (!groups.length) { box.innerHTML = box.dataset.defaultHtml; return; }
+  if (!groups.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
 
   const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const term = (t) => `<span class="search-term${t.neg ? " is-excluded" : ""}">${t.phrase ? "&ldquo;" + esc(t.text) + "&rdquo;" : esc(t.text)}</span>`;

@@ -577,6 +577,60 @@ def api_incidents():
                 txa[t][a] += 1
     target_rows = [{"target": t, "actor": a, "count": c}
                    for t, bucket in txa.items() for a, c in bucket.items()]
+    # Incidents with no target type yet (before the backfill, or not
+    # classifiable), so the matrix can say how many it isn't showing.
+    unclassified_targets = defaultdict(int)
+    for inc in filtered:
+        if not inc.get("targets"):
+            for a in set(inc["actors"] or ["Unknown"]):
+                unclassified_targets[a] += 1
+
+    # Named targets behind each actor x target-type cell: entities tagged
+    # with the target role in those incidents. Entities aren't tied to a
+    # single target type, so this is "named targets in these incidents".
+    cell_names = defaultdict(lambda: defaultdict(int))
+    cell_label = {}
+    for inc in filtered:
+        names = {}
+        for e in inc.get("entities") or []:
+            if e.get("role") != "target":
+                continue
+            norm = (e.get("normalized_name") or e.get("name") or "").strip().lower()
+            if norm:
+                names.setdefault(norm, e.get("name") or norm)
+        if not names:
+            continue
+        for t in set(inc.get("targets") or []):
+            for a in set(inc["actors"] or ["Unknown"]):
+                for norm, name in names.items():
+                    cell_names[f"{a}|||{t}"][norm] += 1
+                    cell_label.setdefault(norm, name)
+    target_names = {
+        key: [{"name": cell_label[n], "normalized_name": n, "count": c}
+              for n, c in sorted(bucket.items(), key=lambda kv: (-kv[1], kv[0]))[:15]]
+        for key, bucket in cell_names.items()
+    }
+
+    # --- Flow rows for the Sankey: actor -> incident type -> target type or
+    # country. Each incident counts once per (actor, type, end) path, so the
+    # bands into and out of every incident-type node balance exactly.
+    flow_t = defaultdict(int)
+    flow_c = defaultdict(int)
+    for inc in filtered:
+        actors_ = set(inc["actors"] or ["Unknown"])
+        tools_ = set(inc["tools"] or ["Unspecified"])
+        targets_ = set(inc.get("targets") or ["Not yet classified"])
+        countries_ = set(inc["countries"] or ["Unspecified"])
+        for a in actors_:
+            for t in tools_:
+                for x in targets_:
+                    flow_t[(a, t, x)] += 1
+                for x in countries_:
+                    flow_c[(a, t, x)] += 1
+    flow_rows = {
+        "target": [{"actor": a, "tool": t, "to": x, "count": c} for (a, t, x), c in flow_t.items()],
+        "country": [{"actor": a, "tool": t, "to": x, "count": c} for (a, t, x), c in flow_c.items()],
+    }
 
     # --- TTPs x actor, grouped by incident type (TTPs only under their parent type) ---
     ttp_by_type = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))
@@ -686,7 +740,10 @@ def api_incidents():
     unique_actor: dict = defaultdict(int)
     unique_tool: dict = defaultdict(int)
     unique_country: dict = defaultdict(int)
+    unique_target: dict = defaultdict(int)
     for inc in filtered:
+        for t in set(inc.get("targets") or ["Not yet classified"]):
+            unique_target[t] += 1
         for a in set(inc["actors"] or ["Unknown"]):
             unique_actor[a] += 1
         for t in set(inc["tools"] or ["Unspecified"]):
@@ -697,6 +754,7 @@ def api_incidents():
         "actor": dict(unique_actor),
         "tool": dict(unique_tool),
         "country": dict(unique_country),
+        "target": dict(unique_target),
     }
 
     # --- Multilateral-target breakdown -----------------------------------
@@ -742,6 +800,9 @@ def api_incidents():
         "volume_over_time": volume_rows,
         "stacked": stacked_rows,
         "target_actor": target_rows,
+        "target_unclassified": dict(unclassified_targets),
+        "target_names": target_names,
+        "flow": flow_rows,
         "ttp_by_type": ttp_rows,
         "country_actor": country_rows,
         "country_meta": COUNTRY_CENTROIDS,

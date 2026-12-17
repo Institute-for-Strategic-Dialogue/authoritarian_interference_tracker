@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
   <!-- Google Analytics (loaded only after user consent — see /static/js/consent.js) -->
-  <script defer src="/static/js/consent.js?v=20261217-1"></script>
+  <script defer src="/static/js/consent.js?v=20261217-2"></script>
 
   {% set og_title = prefill_incident.title if prefill_incident else "Authoritarian Interference Tracker" %}
   {% set og_desc = prefill_incident.summary[:200] if prefill_incident and prefill_incident.summary else "A catalog of documented authoritarian interference operations targeting democratic states — cyber, kinetic, information, finance, political, and economic." %}
@@ -74,7 +74,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
-  <link rel="stylesheet" href="/static/css/styles.css?v=20261217-1"/>
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261217-2"/>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -102,6 +102,8 @@
         overarching trends. Click on any incident for more details and for
         their respective sources.
       </p>
+      <details class="about-data">
+        <summary>About this data, counts and corrections</summary>
       <p class="counts-note">
         <strong>Counts note:</strong> the headline number is unique incidents
         matching your filters. Charts below count <em>activity slices</em>
@@ -123,72 +125,62 @@
         corrected or withdrawn, please email
         <a href="mailto:info@isdglobal.org?subject=AIT%20incident%20correction">info@isdglobal.org</a>.
       </p>
+      </details>
     </div>
   </header>
 
-  <!-- 2. Filter bar (sticky) -->
+  <!-- 2. Filter bar (sticky): search + actions on one row, filters on a second -->
   <div class="filter-bar-wrap">
     <div class="filter-bar container">
-      <!-- Search row (always visible) -->
       <div class="filter-row filter-row--search">
-        <input id="search" type="text" placeholder='Search incidents, e.g. sabotage OR arson' autocomplete="off"
-               aria-describedby="search-explain" />
-        <button id="filter-toggle" class="filter-toggle" aria-label="Toggle filters">&#9660;</button>
-      </div>
-      <!-- Search syntax, always visible; app.js rewrites it to explain the current query. -->
-      <div id="search-explain" class="search-explain" aria-live="polite">
-        <span class="search-explain__rule">Every word must match.</span>
-        Use <button type="button" class="search-eg" data-q="sabotage OR arson">OR</button> for either,
-        <button type="button" class="search-eg" data-q='"election interference"'>"quotes"</button> for a phrase,
-        <button type="button" class="search-eg" data-q="disinformation -ukraine">-word</button> to exclude.
-      </div>
-
-      <!-- Collapsible filters -->
-      <div id="filter-collapsible" class="filter-collapsible">
-        <!-- Incident type pills -->
-        <div class="filter-row">
-          <label class="filter-label">Incident Type</label>
-          <div id="tool-pills" class="pill-group"></div>
-        </div>
-
-        <!-- Target type pills -->
-        <div class="filter-row">
-          <label class="filter-label">Target Type</label>
-          <div id="target-pills" class="pill-group"></div>
-        </div>
-
-        <!-- Threat actor pills -->
-        <div class="filter-row">
-          <label class="filter-label">Threat Actor</label>
-          <div id="actor-pills" class="pill-group"></div>
-        </div>
-
-        <!-- Target country + Region + Years + actions -->
-        <div class="filter-row filter-row--selects">
-          <div class="filter-field filter-field--inline">
-            <label class="filter-label" for="country-select">Country</label>
-            <select id="country-select"><option value="">Add country…</option></select>
+        <div class="search-box">
+          <input id="search" type="text" placeholder='Search incidents, e.g. sabotage OR arson' autocomplete="off"
+                 aria-describedby="search-explain" />
+          <button type="button" id="search-help-btn" class="search-help-btn" aria-expanded="false"
+                  aria-controls="search-help-pop" title="Search tips">?</button>
+          <div id="search-help-pop" class="search-help-pop" hidden>
+            <span class="search-explain__rule">Every word must match.</span>
+            Use <button type="button" class="search-eg" data-q="sabotage OR arson">OR</button> for either,
+            <button type="button" class="search-eg" data-q='"election interference"'>"quotes"</button> for a phrase,
+            <button type="button" class="search-eg" data-q="disinformation -ukraine">-word</button> to exclude.
           </div>
+        </div>
+        <span class="bar-count"><strong id="bar-count">0</strong> incidents</span>
+        <div class="filter-actions">
+          <a href="#incident-list" class="btn-jump" title="Jump to incident list">List &#8628;</a>
+          <a id="export-csv" href="/export/incidents.csv" class="btn-export" title="Export filtered incidents as CSV">&#11123; CSV</a>
+          <a id="export-xlsx" href="/export/incidents.xlsx" class="btn-export" title="Export filtered incidents as Excel">&#11123; XLSX</a>
+        </div>
+        <button type="button" id="filter-toggle" class="filter-toggle" aria-controls="filter-collapsible"
+                aria-expanded="true">Filters</button>
+      </div>
+      <!-- Plain-English reading of the current query; hidden when the box is empty. -->
+      <div id="search-explain" class="search-explain" aria-live="polite" hidden></div>
+
+      <div id="filter-collapsible" class="filter-collapsible">
+        <div class="filter-row filter-row--compact">
+          <div class="ms" id="ms-tools"></div>
+          <div class="ms" id="ms-targets"></div>
+          <div class="filter-field filter-field--inline">
+            <span class="filter-label">Actor</span>
+            <div id="actor-pills" class="pill-group"></div>
+          </div>
+          <div class="ms" id="ms-countries"></div>
           <div class="filter-field filter-field--inline">
             <label class="filter-label" for="region-select">Region</label>
             <select id="region-select"><option value="">All regions</option></select>
           </div>
           <div class="filter-field filter-field--inline">
-            <label class="filter-label" for="start-year">Start</label>
-            <input id="start-year" type="number" min="2000" max="2026" placeholder="2010" />
-          </div>
-          <div class="filter-field filter-field--inline">
-            <label class="filter-label" for="end-year">End</label>
-            <input id="end-year" type="number" min="2000" max="2026" placeholder="2026" />
-          </div>
-          <div id="applied" class="applied"></div>
-          <div class="filter-actions">
-            <button id="clearAll" class="btn-clear">Clear All</button>
-            <a href="#incident-list" class="btn-jump" title="Jump to incident list">Incidents &#8628;</a>
-            <a id="export-csv" href="/export/incidents.csv" class="btn-export" title="Export filtered incidents as CSV">&#11123; CSV</a>
-            <a id="export-xlsx" href="/export/incidents.xlsx" class="btn-export" title="Export filtered incidents as Excel">&#11123; XLSX</a>
+            <label class="filter-label" for="start-year">Years</label>
+            <input id="start-year" type="number" min="2000" max="2026" placeholder="2010" aria-label="Start year" />
+            <span class="year-dash">&ndash;</span>
+            <input id="end-year" type="number" min="2000" max="2026" placeholder="2026" aria-label="End year" />
           </div>
         </div>
+      </div>
+      <div class="applied-row" hidden>
+        <div id="applied" class="applied"></div>
+        <button type="button" id="clearAll" class="btn-clear">Clear all</button>
       </div>
     </div>
   </div>
@@ -218,10 +210,14 @@
 
       <section class="card viz-sankey" style="--card-accent: var(--isd-coral);">
         <div class="card-title">
-          INCIDENT FLOW <span class="sub">type &rarr; actor &rarr; target country</span>
+          INCIDENT FLOW <span class="sub" id="sankey-sub">actor &rarr; type &rarr; target</span>
           <span class="info-tip" tabindex="0"
-                data-tip="Band thickness reflects activity (each incident counted once per type-actor-country path it touches). Labels under each node show unique incident count, so the headline number balances across columns."
+                data-tip="Band thickness reflects activity: each incident counts once per actor-type-target path it touches, so an incident with two target types runs along two bands. The number on each box is unique incidents. Click a box or band to filter."
                 aria-label="Counts info">i</span>
+          <span class="seg-toggle" role="group" aria-label="Right-hand column">
+            <button type="button" class="seg-btn" data-sankey="target" aria-pressed="false">Target type</button>
+            <button type="button" class="seg-btn" data-sankey="country" aria-pressed="false">Country</button>
+          </span>
         </div>
         <div id="sankey-chart"></div>
       </section>
@@ -236,17 +232,6 @@
               aria-label="Counts info">i</span>
       </div>
       <div id="ttp-treemap"></div>
-    </section>
-
-    <!-- Target types by actor -->
-    <section class="card" style="margin-top:.5rem;--card-accent: var(--isd-teal, #2B7A6B);">
-      <div class="card-title">
-        TARGETS <span class="sub">incidents by target type, split by threat actor</span>
-        <span class="info-tip" tabindex="0"
-              data-tip="Who or what each operation was aimed at, in broad categories. An incident can have more than one target type, so the bars can add up to more than the incident total. Click a bar to filter."
-              aria-label="Target types info">i</span>
-      </div>
-      <div id="target-bars"></div>
     </section>
 
     <!-- Stacked bar (hidden, keeps rendering for data) -->
@@ -265,15 +250,25 @@
       </div>
     </section>
 
-    <!-- 6. Entity relationships -->
-    <section class="card entity-section" style="margin-top:1rem;--card-accent: var(--isd-mint);">
-      <div class="card-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+    <!-- 6. Who targets what: actor x target-type matrix, with the entity views as a second tab -->
+    <section class="card entity-section" id="targets-section" style="margin-top:1rem;--card-accent: var(--isd-mint);">
+      <div class="card-title ent-title">
         <span>
-          ENTITY RELATIONSHIPS <span class="sub">co-occurrence by incident</span>
-          <span class="info-tip" tabindex="0"
-                data-tip="Chord arcs around the perimeter are entities sized by incident count. Lines between arcs show co-occurrence in the same incident. The network view is an alternate force-directed layout — toggle on the right."
-                aria-label="Counts info">i</span>
+          <span id="ent-heading">WHO TARGETS WHAT</span> <span class="sub" id="ent-sub">threat actor &times; target type &middot; click a cell to filter</span>
+          <span class="info-tip" tabindex="0" id="ent-tip"
+                data-tip="Each cell counts incidents where that actor went after that kind of target. An incident can have more than one target type, so a row can add up to more than the actor's incident total. Click a cell to filter the page and see the named targets behind it."
+                aria-label="Matrix info">i</span>
         </span>
+        <span class="seg-toggle" role="tablist" aria-label="View">
+          <button type="button" class="seg-btn seg-btn--active ent-tab" data-tab="matrix" role="tab" aria-selected="true">Matrix</button>
+          <button type="button" class="seg-btn ent-tab" data-tab="entities" role="tab" aria-selected="false">Named entities</button>
+        </span>
+      </div>
+      <div id="ent-panel-matrix">
+        <div id="target-matrix" class="target-matrix"></div>
+        <div id="target-drill" class="target-drill" aria-live="polite"></div>
+      </div>
+      <div id="ent-panel-entities" hidden>
         <div class="ent-controls">
           <span class="ent-min-group">
             <label>Min incidents</label>
@@ -308,7 +303,6 @@
             <button type="button" class="ent-view-btn" data-view="network" role="tab" aria-selected="false">Network ›</button>
           </span>
         </div>
-      </div>
       <div class="entity-layout">
         <div id="entity-chord" class="ent-view ent-view--active"></div>
         <div id="entity-graph" class="ent-view" style="display:none;"></div>
@@ -331,6 +325,7 @@
             <tbody></tbody>
           </table>
         </div>
+      </div>
       </div>
     </section>
 
@@ -419,6 +414,6 @@
     window.prefillIncident = {{ prefill_incident | tojson }};
     {% endif %}
   </script>
-  <script src="/static/js/app.js?v=20261217-1"></script>
+  <script src="/static/js/app.js?v=20261217-2"></script>
 </body>
 </html>
