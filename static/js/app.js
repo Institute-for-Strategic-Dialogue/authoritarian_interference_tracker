@@ -826,16 +826,14 @@ function bindVolumeSlider() {
 // ========================================================================
 // SANKEY CHART (incident type -> actor -> country)
 // ========================================================================
-// Right-hand column of the flow: "target" (target type) or "country".
-// null until the user picks one; until then it shows target types, unless
-// nothing in view has a target type yet (e.g. before the backfill has run).
+// Right-hand column of the flow: "country" (default) or "target" (target
+// type). Countries by default: the Who targets what matrix further down
+// already covers target types.
 let sankeyMode = null;
 const SANKEY_NO_FILTER = new Set(["Not yet classified", "Unspecified", "Unknown", "Others"]);
 
 function _sankeyMode(flow) {
-  if (sankeyMode) return sankeyMode;
-  const classified = (flow.target || []).some(r => r.to !== "Not yet classified");
-  return classified ? "target" : "country";
+  return sankeyMode || "country";
 }
 
 // Split a label over at most two lines of roughly `max` characters.

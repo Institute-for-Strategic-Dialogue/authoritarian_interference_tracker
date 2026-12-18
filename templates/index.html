@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
 
   <!-- Google Analytics (loaded only after user consent — see /static/js/consent.js) -->
-  <script defer src="/static/js/consent.js?v=20261217-2"></script>
+  <script defer src="/static/js/consent.js?v=20261218-1"></script>
 
   {% set og_title = prefill_incident.title if prefill_incident else "Authoritarian Interference Tracker" %}
   {% set og_desc = prefill_incident.summary[:200] if prefill_incident and prefill_incident.summary else "A catalog of documented authoritarian interference operations targeting democratic states — cyber, kinetic, information, finance, political, and economic." %}
@@ -74,7 +74,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
-  <link rel="stylesheet" href="/static/css/styles.css?v=20261217-2"/>
+  <link rel="stylesheet" href="/static/css/styles.css?v=20261218-1"/>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -212,7 +212,7 @@
         <div class="card-title">
           INCIDENT FLOW <span class="sub" id="sankey-sub">actor &rarr; type &rarr; target</span>
           <span class="info-tip" tabindex="0"
-                data-tip="Band thickness reflects activity: each incident counts once per actor-type-target path it touches, so an incident with two target types runs along two bands. The number on each box is unique incidents. Click a box or band to filter."
+                data-tip="Band thickness reflects activity: each incident counts once per actor-type-country (or target type) path it touches, so an incident hitting two countries runs along two bands. The number on each box is unique incidents. Click a box or band to filter."
                 aria-label="Counts info">i</span>
           <span class="seg-toggle" role="group" aria-label="Right-hand column">
             <button type="button" class="seg-btn" data-sankey="target" aria-pressed="false">Target type</button>
@@ -414,6 +414,6 @@
     window.prefillIncident = {{ prefill_incident | tojson }};
     {% endif %}
   </script>
-  <script src="/static/js/app.js?v=20261217-2"></script>
+  <script src="/static/js/app.js?v=20261218-1"></script>
 </body>
 </html>
